@@ -5152,3 +5152,25 @@ vendor/gui),属环境供给面。
   1 过 / 0 败 / 7 跳(后两者为环境登记跳过)。
 - 未在本机预跑的面:17–21 bench(容器 4 vCPU 不具代表性)、23 fmt 对拍(容器无 Rust);
   GUI 门 22 在 CI 因无 X11/GL 头整体跳过。**x86-64 runner 以 CI 为准,结论随 CI 补记。**
+
+## 2026-11-30:CI(x86-64)实证与门禁收官
+
+**CI run 45975123128(4e6a0ad4,x86-64 / ubuntu-24.04 / gcc 13)全量门禁实况**:第 7 步
+drv_parity **142/0**、第 8 步 smoke --full **257/0**(上一条全部修复在 CI 架构上成立)、
+16 wasm 门 **8 过 / 0 败 / 0 跳**(runner 带 clang+lld,真跑)、17–21 bench 过
+(lang/bench 比值 2.5 为在册软告警)、22 GUI 门因缺 X11/GL 头跳过、**停在第 23 步 fmt
+对拍:771 绿 / 4 分歧**。取证坑:首次尝试的日志尾部在 GitHub 侧丢失(断在半行,进程
+实际又跑了 6 分钟才 rc=1,注解只有「exit code 1」),重跑取到完整日志才定位到第 23 步;
+本机到 GitHub 作业日志的对象存储极慢(146KB 传了近 20 分钟,一度 0 字节),拉日志用
+`curl -L` 带长超时放后台。
+
+- **第 23 步根因 = Rust 参考线未跟 10-04 的「词法字符集含 ≥0x80」**:C 宿主
+  lexer.c `is_ident_start/cont` 与自举 lex.ct 同批改,Rust 线漏 ——
+  `<button>保存</button>` 的文本节点被逐字节判 E1001('ä' = 「保」首字节),4 例
+  DIFF(1/0/0)。修 = lexer.rs 名字起始/续行并入 `c >= 0x80`;对拍 **775 绿 / 0 分歧**。
+- **Rust 线测试基线(本批顺带勘定)**:cargo test 失败集合与干净基线逐一对照,仅
+  lex_suite `all_suite_files_lex_without_diagnostics` 由红转绿;余 6 项(check_suite 1 /
+  fmt_suite 2 / native_suite 1 / parse_suite 1 / run_suite 1)两边相同 = Rust 参考线对
+  较新特性的存量滞后(模块级 let/var、stdweb.dom 函数等),在册。另:**纯净 HEAD 上
+  `cargo test` 编不过** —— examples/trans_probe.rs 须配对端未提交的修正(API 改了
+  两参,示例仍按一参调)才能构建。
