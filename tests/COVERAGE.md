@@ -5172,8 +5172,8 @@ drv_parity **142/0**、第 8 步 smoke --full **257/0**(上一条全部修复在
   lex_suite `all_suite_files_lex_without_diagnostics` 由红转绿;余 6 项(check_suite 1 /
   fmt_suite 2 / native_suite 1 / parse_suite 1 / run_suite 1)两边相同 = Rust 参考线对
   较新特性的存量滞后(模块级 let/var、stdweb.dom 函数等),在册。另:**纯净 HEAD 上
-  `cargo test` 编不过** —— examples/trans_probe.rs 须配对端未提交的修正(API 改了
-  两参,示例仍按一参调)才能构建。
+  `cargo test` 曾编不过** —— d107e5e6(11-05)给 trans_file 加了第二参而示例仍按一参
+  调;修正 11-06 就已在工作树里做好却一直未提交,11-30 随批落库(此后纯净检出可构建)。
 
 **门禁终态(2026-11-30,CI run 46337798101 @ b037e693,x86-64 / ubuntu-24.04 / gcc 13)**:`ci`
 工作流三个作业(winpre / gate / windows-smoke)**全部 success** —— 上一次 ci 全绿是

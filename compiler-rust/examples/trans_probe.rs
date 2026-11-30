@@ -18,7 +18,7 @@ fn main() {
         let src = std::fs::read_to_string(&f).unwrap();
         let (fa, diags) = ctron::parse_src(&src);
         if !diags.is_empty() { continue; }
-        match ctron::trans::Trans::new().trans_file(&fa) {
+        match ctron::trans::Trans::new().trans_file(&fa, &name) {
             Ok(_) => println!("OK   {}", name),
             Err(r) => println!("SKIP {}: {}", name, r),
         }
