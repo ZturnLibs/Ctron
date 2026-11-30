@@ -1,0 +1,11 @@
+// expect-error: E5043
+pkg {
+    manifest_version = 1
+    name = "demo"
+    version = "0.1.0"
+}
+
+plugin "lint.a" {
+    path = "plugins/a"
+    cods = ["W9001"]
+}

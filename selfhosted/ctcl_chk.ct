@@ -170,6 +170,35 @@ fn c_is_name(v: Str) -> Bool {
     return true
 }
 
+// plugin 块名:(derive|lint).名字(schema reg "plugin" 的 name_pattern;T52 插件沙箱:
+// 块名 = kind.name)。2026-11-30 随批:plugin 的负例语义此前只有 Python 线有。
+fn c_is_plugin_name(v: Str) -> Bool {
+    var p: I32 = 0
+    if v.len >= 7 && byte_slice(v, 0, 7) == "derive." {
+        p = 7
+    } else if v.len >= 5 && byte_slice(v, 0, 5) == "lint." {
+        p = 5
+    } else {
+        return false
+    }
+    if p >= v.len {
+        return false
+    }
+    var c0 = byte_at(v, p)
+    if !or2(c0 >= 65 && c0 <= 90, c0 >= 97 && c0 <= 122) {
+        return false
+    }
+    var i: I32 = p + 1
+    while i < v.len {
+        var c = byte_at(v, i)
+        if !or2(or2(c >= 65 && c <= 90, c >= 97 && c <= 122), c >= 48 && c <= 57 || c == 95) {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
 fn c_semver_pat() -> Str {
     return "(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?"
 }
@@ -547,6 +576,11 @@ fn validate_text(t: Str) -> List[Str] {
     var g_has_entry = false
     var n_gui: I32 = 0
     var n_depblk: I32 = 0
+    var seen_plugins = List[Str]()
+    var seen_plugin_ln = List[I32]()
+    // 记录块单一性(E5045「块最多一个」):comptime / workspace 的计数
+    var n_comptime: I32 = 0
+    var n_workspace: I32 = 0
 
     var lines = c_split_nl(t)
     var ln: I32 = 0
@@ -833,9 +867,40 @@ fn validate_text(t: Str) -> List[Str] {
                 member_active = true
                 m_has_path = false
                 member_arg = arg
+            } else if seq2(id, "plugin") {
+                if arg.len == 0 {
+                    ds.push("E5041 plugin 是键控块:dep \"名\" " + c_lb() + " ... " + c_rb())
+                    block = "skip"
+                    continue
+                }
+                if !c_is_plugin_name(arg) {
+                    ds.push("E5048 键控块名 '" + arg + "' 不符合包名规则")
+                    block = "skip"
+                    continue
+                }
+                var dupp: I32 = -1
+                var ip: I32 = 0
+                while ip < seen_plugins.len {
+                    if seq2(seen_plugins[ip], arg) {
+                        dupp = ip
+                    }
+                    ip += 1
+                }
+                if dupp >= 0 {
+                    ds.push("E5045 重复的 plugin \"" + arg + "\"(首次在第 " + seen_plugin_ln[dupp].to_string() + " 行);同名块禁止追加")
+                } else {
+                    seen_plugins.push(arg)
+                    seen_plugin_ln.push(ln)
+                }
             }
             if seq2(id, "pkg") {
                 b_saw_pkg = true
+            }
+            if seq2(id, "comptime") {
+                n_comptime += 1
+            }
+            if seq2(id, "workspace") {
+                n_workspace += 1
             }
             if seq2(id, "gui") {
                 gui_active = true
@@ -1100,6 +1165,26 @@ fn validate_text(t: Str) -> List[Str] {
                 has_version = 1
             }
             // skip 块(未知块)键行=静默(T52 对齐 python 臂)
+        } else if seq2(block, "plugin") {
+            if seq2(key, "path") {
+                if vkind > 0 {
+                    ds.push("E5046 path 的类型应为 str")
+                }
+            } else if seq2(key, "codes") {
+                if vkind >= 0 && vkind != 3 {
+                    ds.push("E5046 codes 的类型应为 list")
+                }
+            } else {
+                var hintp = ""
+                var pkeys = List[Str]()
+                pkeys.push("path")
+                pkeys.push("codes")
+                var dp2 = c_close(key, pkeys)
+                if dp2.len > 0 {
+                    hintp = ";你是不是想要 " + dp2 + "?"
+                }
+                ds.push("E5043 块 plugin 中未知键 " + key + hintp + ";合法键:path, codes")
+            }
         } else if seq2(block, "workspace") {
             ds.push("E5043 块 workspace 中未知键 " + key + ";合法键:(无)")
         } else if seq2(block, "member") {
@@ -1153,7 +1238,14 @@ fn validate_text(t: Str) -> List[Str] {
             ds.push("E5047 pkg 缺必填键 version")
         }
     }
-    // 记录块单一性(E5045「块最多一个」):序随 schema 声明(gui 先于 dependencies)
+    // 记录块单一性(E5045「块最多一个」):序随 schema 声明(comptime → workspace → gui →
+    // dependencies),镜像 Python validate 末段
+    if n_comptime > 1 {
+        ds.push("E5045 comptime 块最多一个")
+    }
+    if n_workspace > 1 {
+        ds.push("E5045 workspace 块最多一个")
+    }
     if n_gui > 1 {
         ds.push("E5045 gui 块最多一个")
     }

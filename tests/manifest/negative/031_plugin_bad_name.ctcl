@@ -1,0 +1,10 @@
+// expect-error: E5048
+pkg {
+    manifest_version = 1
+    name = "demo"
+    version = "0.1.0"
+}
+
+plugin "Lint.a" {
+    path = "plugins/a"
+}

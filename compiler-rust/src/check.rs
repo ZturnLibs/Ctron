@@ -190,6 +190,9 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
     let mut n_gui = 0;
     let mut n_depblk = 0;
     let mut arg_rejected = false; // 记录块带名字实参(E5041):入树但不校验、不计数
+    let mut seen_plugins: Vec<(String, usize)> = Vec::new();
+    let mut n_comptime = 0;
+    let mut n_workspace = 0;
 
     for (ln0, raw) in src.lines().enumerate() {
         // 字符串感知剥注释:strings 外的 // 截断;# 视为 // 并记 E5042
@@ -430,9 +433,34 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
                 member_active = true;
                 m_has_path = false;
                 member_arg = a;
+            } else if id == "plugin" {
+                // 键控块(T52):缺实参 E5041 / 块名不合 pattern E5048 / 重复块名 E5045。
+                // 被拒的块仍入规范形态、其后键行静默(镜像 Python);重复块照常校验键
+                if arg.is_none() {
+                    diags.push("Ctron.ctcl: E5041 plugin 是键控块:dep \"名\" { ... }".into());
+                    arg_rejected = true;
+                }
+                if let Some(a) = arg.clone() {
+                    if !is_plugin_name(&a) {
+                        pend.push(format!("Ctron.ctcl: E5048 键控块名 '{a}' 不符合包名规则"));
+                        arg_rejected = true;
+                    } else if let Some((_, first_ln)) = seen_plugins.iter().find(|(nm, _)| nm == &a) {
+                        diags.push(format!(
+                            "Ctron.ctcl: E5045 重复的 plugin \"{a}\"(首次在第 {first_ln} 行);同名块禁止追加"
+                        ));
+                    } else {
+                        seen_plugins.push((a, ln0 + 1));
+                    }
+                }
             }
             if id == "pkg" {
                 b_saw_pkg = true;
+            }
+            if id == "comptime" {
+                n_comptime += 1;
+            }
+            if id == "workspace" {
+                n_workspace += 1;
             }
             if id == "gui" && !arg_rejected {
                 gui_active = true;
@@ -684,6 +712,28 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
                         "Ctron.ctcl: E5043 块 member 中未知键 {key};合法键:path"
                     ));
                 }
+            } else if block == "plugin" {
+                match key.as_str() {
+                    "path" => {
+                        if !val_err && val_str.is_none() {
+                            pend.push("Ctron.ctcl: E5046 path 的类型应为 str".into());
+                        }
+                    }
+                    "codes" => {
+                        if !val_err && val_list.is_none() {
+                            pend.push("Ctron.ctcl: E5046 codes 的类型应为 list".into());
+                        }
+                    }
+                    _ => {
+                        let hint = match close_match(&key, &["path", "codes"]) {
+                            Some(c) => format!(";你是不是想要 {c}?"),
+                            None => String::new(),
+                        };
+                        pend.push(format!(
+                            "Ctron.ctcl: E5043 块 plugin 中未知键 {key}{hint};合法键:path, codes"
+                        ));
+                    }
+                }
             } else if block == "gui" {
                 if key == "entry" {
                     g_has_entry = true;
@@ -734,7 +784,14 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
             diags.push("Ctron.ctcl: E5047 pkg 缺必填键 version".into());
         }
     }
-    // 记录块单一性(E5045「块最多一个」):序随 schema 声明(gui 先于 dependencies)
+    // 记录块单一性(E5045「块最多一个」):序随 schema 声明(comptime → workspace → gui →
+    // dependencies),镜像 Python validate 末段
+    if n_comptime > 1 {
+        diags.push("Ctron.ctcl: E5045 comptime 块最多一个".into());
+    }
+    if n_workspace > 1 {
+        diags.push("Ctron.ctcl: E5045 workspace 块最多一个".into());
+    }
     if n_gui > 1 {
         diags.push("Ctron.ctcl: E5045 gui 块最多一个".into());
     }
@@ -759,6 +816,23 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
         tree,
         tail,
     )
+}
+
+/// plugin 块名:schema reg "plugin" 的 name_pattern `(derive|lint)\.[A-Za-z][A-Za-z0-9_]*`
+/// (T52 插件沙箱:块名 = kind.name)。2026-11-30 随批:plugin 的负例语义此前只有 Python 线有。
+fn is_plugin_name(v: &str) -> bool {
+    let rest = if let Some(r) = v.strip_prefix("derive.") {
+        r
+    } else if let Some(r) = v.strip_prefix("lint.") {
+        r
+    } else {
+        return false;
+    };
+    let b = rest.as_bytes();
+    if b.is_empty() || !b[0].is_ascii_alphabetic() {
+        return false;
+    }
+    b[1..].iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
 }
 
 fn is_int(s: &str) -> bool {

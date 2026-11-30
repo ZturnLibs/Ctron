@@ -1,0 +1,14 @@
+// expect-error: E5045
+pkg {
+    manifest_version = 1
+    name = "demo"
+    version = "0.1.0"
+}
+
+plugin "lint.a" {
+    path = "plugins/a"
+}
+
+plugin "lint.a" {
+    path = "plugins/b"
+}

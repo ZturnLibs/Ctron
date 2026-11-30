@@ -1,0 +1,14 @@
+pkg {
+    manifest_version = 1
+    name = "demo"
+    version = "0.1.0"
+}
+
+plugin "derive.Json" {
+    path = "plugins/derive_json"
+}
+
+plugin "lint.toolong" {
+    path = "plugins/lint_toolong"
+    codes = ["W9001"]
+}
