@@ -1397,7 +1397,9 @@ pub fn rt_hit_name(t: GuiTree, hits: List[I32], hinst: List[I32], rects: List[I3
                     var node: I32 = hits[j]
                     var inst: I32 = hinst[j]
                     var e: I32 = 0
-                    while e < t.nec[node] {
+                    // -1 哨兵 = 无处理器的矩形(禁用按钮等):吃掉本次命中,落空名返回;
+                    // 此前无守卫直读 t.nec[-1] 越界(tests/gui/s28_hitreg_d 的 disabled 哨兵验证)
+                    while node >= 0 && e < t.nec[node] {
                         var gi: I32 = t.nes[node] + e
                         if t.ev_name[gi] == "click" {
                             if inst > 0 {

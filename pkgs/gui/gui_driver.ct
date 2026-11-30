@@ -1074,10 +1074,17 @@ pub fn d_frame(t: Box[Driver], bind: fn(List[Str]) -> Void) -> I32 {
     var n: I32 = rt_draw_frame(t.t, bind, t.w, t.h, nh, hi, t.hov, t.actn)
     t.hits = nh
     t.hinst = hi
-    // GUI-14:滚动可见请求应用(headless 口径;rects 本帧现收,真窗在 collect 点)
-    var rc = List[I32]()
-    rt_collect_rects(n, rc)
-    rt_scroll_req_apply(t.t, rc, nh)
+    // 命中表三件同帧刷新:rects 与 hits/hinst 按下标对齐是 d_click / d_click_inst /
+    // rt_hit_name 的契约;顺序与真窗每帧路径一致(collect → scroll_req → feed_input)。
+    // 此前 rects 只在 test()/test_sk() 首帧收集,d_frame 之后仍是首帧旧表 —— 布局
+    // 形状不变的夹具因命令下标恰好相同而被掩盖;重绘后矩形数一变(树展开/下拉/
+    // 菜单/对话框)hits 就比 rects 长,d_click_inst 的 t.rects[found] 越界
+    //(s50_dialogslot / s55_menu_v2 / s56_tree / s59_combobox)。
+    t.rects = List[I32]()
+    rt_collect_rects(n, t.rects)
+    // GUI-14:滚动可见请求应用(headless 口径)
+    rt_scroll_req_apply(t.t, t.rects, nh)
+    rt_feed_input_w(t.t, t.rects, nh)
     return n
 }
 
