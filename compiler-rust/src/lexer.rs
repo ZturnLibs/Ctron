@@ -70,7 +70,11 @@ impl<'src> Lexer<'src> {
             self.bump();
             return Some(Token { tok: Tok::Newline, span: self.mark(start, line, col) });
         }
-        if c.is_ascii_alphabetic() || c == b'_' {
+        // 词法字符集含 ≥0x80(2026-10-04:UTF-8 多字节序列=词内连续,内嵌 .ct 视图中文叶
+        // 依赖;此前落 E1001.badchar)。镜像 C 宿主 lexer.c is_ident_start/cont 与自举
+        // lex.ct 同批 —— Rust 线滞后到 11-27 才补:fmt 对拍门在 GUI 夹具的
+        // `<button>保存</button>` 文本节点上报「无法识别的字符 'ä'」(首字节),4 例分歧。
+        if c.is_ascii_alphabetic() || c == b'_' || c >= 0x80 {
             return Some(self.lex_name(start, line, col));
         }
         if c.is_ascii_digit() {
@@ -83,7 +87,7 @@ impl<'src> Lexer<'src> {
     }
 
     fn lex_name(&mut self, start: usize, line: u32, col: u32) -> Token {
-        while matches!(self.peek(), Some(c) if c.is_ascii_alphanumeric() || c == b'_') {
+        while matches!(self.peek(), Some(c) if c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80) {
             self.bump();
         }
         let s = std::str::from_utf8(&self.src[start..self.pos]).unwrap_or("").to_string();
