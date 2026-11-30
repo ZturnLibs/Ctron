@@ -5183,3 +5183,57 @@ drv_parity **142/0**、第 8 步 smoke --full **257/0**(上一条全部修复在
 fmt 对拍 **775 绿 / 0 分歧**;bench 类软告警(lang/bench 比值 2.5)为在册项,不拦门。
 macOS 侧同版:smoke --full 257/0、drv_parity 142/0、fmt 对拍 775/0、GUI 阶梯 95/6
 (6 项存量)。本次 runner 偏慢(门禁步骤 62 分钟;上一次 37 分钟),非挂起。
+
+## 2026-11-30(续):本机全门 23 步首次整程跑通 —— GUI 命中表两处库缺陷 + 清单注册表登记 gui / dependencies
+
+**提交谱(已推 origin,46a8d5ef..9eb085d2)**:b58ff4b8(GUI 库两处)/ 5e1074e5(清单注册表
+四线 + 脚手架 + 语料)/ 9eb085d2(对拍 Rust 臂恢复)。
+
+**GUI 阶梯 6 个存量红全部清偿,95/6 → 101/0**:
+- ×5(s28_hitreg_d / s50_dialogslot / s55_menu_v2 / s56_tree / s59_combobox)= pkgs/gui 库
+  两处缺陷,**与编译器无关** —— 11-26 条「编译器侧 List/Box 值语义回归,待专窗」的猜测
+  就此证伪(库与夹具自 10-03 起逐字未改):
+  ① `d_frame` 每帧刷新 hits/hinst,却把新收的矩形表留在局部变量,Driver.rects 始终是
+  test()/test_sk() 首帧的旧表;而 d_click / d_click_inst / rt_hit_name 的契约是
+  rects[j] 与 hits[j] 同帧、按下标对齐。布局形状不变的夹具因命令下标恰好相同而被
+  掩盖,交互后矩形数一变(树展开 / 下拉 / 菜单 / 对话框)即越界。探针实证:s56 首帧
+  rects=1 hits=1,展开后 d_frame 得 rects=1 hits=3。修 = d_frame 按真窗每帧路径同序
+  刷新(collect rects → scroll_req_apply → feed_input_w)。
+  ② `rt_hit_name` 对无处理器矩形(-1 哨兵,如禁用按钮)直读 t.nec[-1];s28 的设计本意
+  正是验证该哨兵(应吃掉命中、返回空名)。修 = 循环加 node >= 0。
+  取证旁注:想用 10-03 的旧工具链回答「最初怎么通过的」走不通 —— 那个提交点的发射器
+  带着依赖回绕的哈希(ct_str_bsum 无取模),夹具本身发不出来;逐提交考证未做,此问
+  无结论。
+- ×1(s74_ctcnew)= `ctc new --gui` 脚手架清单的 gui / dependencies 两块从未登记 schema,
+  P2-C W1 把清单校验改 fail-closed 后脚手架自己过不了 ctc build(E5044 ×2 + E5040);
+  仓库 7 个 GUI 示例清单同形,一直在四线对拍里「一致地报错」所以算通过。
+  修 = 登记(tools/ctcl_manifest_schema.ctcl:gui.entry 必填 / dependencies.gui 为 str)
+  + 三条手写线逐字镜像 Python 口径(compiler-c/src/pkg.c、selfhosted/ctcl_chk.ct、
+  compiler-rust/src/check.rs:合法块表、E5041 / E5043(含近似提示)/ E5046 / E5047 /
+  E5045,EOF 序随 schema 声明)+ 脚手架与消费端改合文法形。**形态裁决(我定的,可推翻)**:
+  J18/J19 设计原稿写 `dependencies { gui { std = true } }`,与 config-language v1「不嵌套、
+  块内只允许 键 = 值」相抵触,落成 `gui = "std"`(键 = 域名,值 = 来源名);来源值域不在
+  注册表收口,ctc build 遇非 std 明确报错退出;设计文档示例随批勘误。黄金语料 +8
+  (正例 1 / 负例 7),四线对拍 183 → 191 例。
+
+**取证发现:四线对拍的 Rust 臂两个月来被静默跳过** —— tests/manifest/diff.py 的候选名
+仍是 ctron,而 Rust 二进制 09-30 已改名 ctronr,该臂一直打印「SKIP:Rust 二进制未构建」。
+修 = 候选名改正 + release / debug 两档取最新(陈旧 debug 件实测会给出旧行为)+ 缺失时
+构建一次。启用前的差距 = Rust 线 pkg.tier 键 ×7 + plugin 块 ×4 + 被拒记录块规范形态
+×1,均随批补齐;启用后 191 例 ALL GREEN。CI 第 3 步在全新检出上从此会先构建 Rust 件
+再对拍(9eb085d2 的 CI 日志已无该 SKIP 行)。
+
+**门禁终态**:
+- 本地 `sh ctron gate` 全程 **23 步完成,rc=0**(12:36 → 13:16,40 分钟):四线对拍 191 例、
+  drv_parity 142/0、smoke --full 257/0、插件 11/0、bare 门 10/0/4 跳、wasm 门 1/0/7 跳
+  (环境登记)、GUI 阶梯 **100 过 / 0 败 / 1 跳过**(跳过 = s26_reload_d,当时屏幕锁定,
+  走 77=[skip] 通道而非假红)、fmt 对拍 775/0。
+- CI run 46354291487(9eb085d2,x86-64):三作业全 success,门禁 23 步完成(四线对拍 178
+  例、drv_parity 142/0、smoke 257/0、fmt 对拍 775/0;GUI 门在 runner 上跳过)。此前
+  46a8d5ef 的 CI 亦绿。
+
+**在册(本条新增)**:plugin 块的负例语义(块名非法 E5048 / 缺实参 E5041 / 重复块 E5045 /
+未知键 E5043 / 类型 E5046)只有 Python 线实现,C 与自举两线对任意形态的 plugin 块静默
+接受,语料无负例故对拍看不见;comptime / workspace 重复块的「块最多一个」同样只有
+Python 线有;ctron 驱动器(sh / 原生 / ps1)的项目文件注册表(ctron / task / build)与
+包清单注册表是两套,GUI 示例目录下的 Ctron.ctcl 是包清单形态,不能同时承载 task 块。
