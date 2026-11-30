@@ -621,8 +621,14 @@ gui {
     entry = "src/todo.ctml"      // UI 入口:热重载监听目标;dist 打包携带物(§4.1)
 }
 dependencies {
-    gui { std = true }           // gui 域(M0 起);ctc 据此自动链接 vendored 依赖
+    gui = "std"                  // gui 域,来源 std = 随工具链分发的 vendored 域库;ctc 据此自动链接
 }
+```
+
+> 形态勘误(2026-11-30):初稿写作 `dependencies { gui { std = true } }`,与 config-language v1
+> 「不嵌套块、块内只允许 键 = 值」相抵触,按 v1 落成 `gui = "std"`(键 = 域名,值 = 来源名)。
+> `gui` / `dependencies` 两块同日登记入 `tools/ctcl_manifest_schema.ctcl`(此前从未登记,
+> 清单校验 fail-closed 后 `ctc new --gui` 的脚手架自己过不了校验)。
 ```
 
 ### 10.2 第一步(M0):静态骨架 + 样式,保存即见

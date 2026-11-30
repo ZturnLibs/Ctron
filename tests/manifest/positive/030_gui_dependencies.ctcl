@@ -1,0 +1,13 @@
+pkg {
+    manifest_version = 1
+    name = "demo"
+    version = "0.1.0"
+}
+
+gui {
+    entry = "app.ctml"
+}
+
+dependencies {
+    gui = "std"
+}

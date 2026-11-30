@@ -279,6 +279,12 @@ static void ctcl_load(pkg* p, const char* path, pkg_res* r) {
     int b_saw_pkg = 0, b_has_mver = 0, b_mver_ok = 0, b_saw_name = 0, b_saw_version = 0;
     int b_comptime_seen = 0, b_budget_ok = 0;
     long b_budget = 0;
+    /* J18/J19:gui(记录块,entry 必填)与 dependencies(记录块,键 = 域名)—— 2026-11-30 随
+       tools/ctcl_manifest_schema.ctcl 登记同步四线。计数供 EOF 处的「块最多一个」
+       (E5045,镜像 Python validate 末段的记录块单一性检查) */
+    int gui_active = 0, g_has_entry = 0;
+    int n_gui = 0, n_depblk = 0;
+    static const char* GUI_KEYS[] = {"entry"};
 
     char* cursor = s;
     int ln_num = 0;
@@ -346,8 +352,9 @@ static void ctcl_load(pkg* p, const char* path, pkg_res* r) {
                 push(r, "Ctron.ctcl", "E5040", "块外只允许块头(NAME [\"名\"]) {");
                 continue;
             }
-            if (strcmp(id, "pkg") != 0 && strcmp(id, "comptime") != 0 && strcmp(id, "dep") != 0 && strcmp(id, "plugin") != 0 && strcmp(id, "workspace") != 0 && strcmp(id, "member") != 0) {
-                push(r, "Ctron.ctcl", "E5044", "未知块 %s;合法块:comptime, dep, member, pkg, plugin, workspace", id);
+            if (strcmp(id, "pkg") != 0 && strcmp(id, "comptime") != 0 && strcmp(id, "dep") != 0 && strcmp(id, "plugin") != 0 && strcmp(id, "workspace") != 0 && strcmp(id, "member") != 0
+                && strcmp(id, "gui") != 0 && strcmp(id, "dependencies") != 0) {
+                push(r, "Ctron.ctcl", "E5044", "未知块 %s;合法块:comptime, dependencies, dep, gui, member, pkg, plugin, workspace", id);
                 snprintf(block, sizeof block, "skip");
                 continue;
             }
@@ -384,6 +391,16 @@ static void ctcl_load(pkg* p, const char* path, pkg_res* r) {
                 snprintf(block, sizeof block, "skip");
                 continue;
             }
+            if (strcmp(id, "gui") == 0 && has_arg) {
+                push(r, "Ctron.ctcl", "E5041", "gui 是记录块,不带名字实参");
+                snprintf(block, sizeof block, "skip");
+                continue;
+            }
+            if (strcmp(id, "dependencies") == 0 && has_arg) {
+                push(r, "Ctron.ctcl", "E5041", "dependencies 是记录块,不带名字实参");
+                snprintf(block, sizeof block, "skip");
+                continue;
+            }
             if (strcmp(id, "member") == 0) {
                 if (!has_arg) {
                     push(r, "Ctron.ctcl", "E5041", "member 是键控块:dep \"名\" { ... }");
@@ -407,6 +424,12 @@ static void ctcl_load(pkg* p, const char* path, pkg_res* r) {
                 }
             }
             if (strcmp(id, "pkg") == 0) b_saw_pkg = 1;
+            if (strcmp(id, "gui") == 0) {
+                gui_active = 1;
+                g_has_entry = 0;
+                n_gui++;
+            }
+            if (strcmp(id, "dependencies") == 0) n_depblk++;
             if (strcmp(id, "dep") == 0) {
                 dep_active = 1;
                 has_path = has_git = has_rev = has_version = 0;
@@ -458,6 +481,11 @@ static void ctcl_load(pkg* p, const char* path, pkg_res* r) {
                     push(r, "Ctron.ctcl", "E5051", "member \"%s\" 缺必填键 path", member_arg);
                 member_arg[0] = '\0';
                 member_active = 0;
+            }
+            if (gui_active) {
+                if (!g_has_entry)
+                    push(r, "Ctron.ctcl", "E5047", "gui 缺必填键 entry");
+                gui_active = 0;
             }
             block[0] = '\0';
             continue;
@@ -651,6 +679,26 @@ static void ctcl_load(pkg* p, const char* path, pkg_res* r) {
         } else if (strcmp(block, "member") == 0) {
             if (strcmp(key, "path") == 0) m_has_path = 1;
             else push(&pend, "Ctron.ctcl", "E5043", "块 member 中未知键 %s;合法键:path", key);
+        } else if (strcmp(block, "gui") == 0) {
+            if (strcmp(key, "entry") == 0) {
+                g_has_entry = 1;
+                if (vkind > 0) {
+                    push(&pend, "Ctron.ctcl", "E5046", "entry 的类型应为 str");
+                }
+            } else {
+                char hint[128] = {0}, close[32];
+                if (ctcl_close(key, GUI_KEYS, 1, close, sizeof close))
+                    snprintf(hint, sizeof hint, ";你是不是想要 %s?", close);
+                push(&pend, "Ctron.ctcl", "E5043", "块 gui 中未知键 %s%s;合法键:entry", key, hint);
+            }
+        } else if (strcmp(block, "dependencies") == 0) {
+            if (strcmp(key, "gui") == 0) {
+                if (vkind > 0) {
+                    push(&pend, "Ctron.ctcl", "E5046", "gui 的类型应为 str");
+                }
+            } else {
+                push(&pend, "Ctron.ctcl", "E5043", "块 dependencies 中未知键 %s;合法键:gui", key);
+            }
         }
     }
 
@@ -666,6 +714,9 @@ static void ctcl_load(pkg* p, const char* path, pkg_res* r) {
         if (!saw_name) push(r, "Ctron.ctcl", "E5047", "pkg 缺必填键 name");
         if (!saw_version) push(r, "Ctron.ctcl", "E5047", "pkg 缺必填键 version");
     }
+    /* 记录块单一性(E5045「块最多一个」):序随 schema 声明(gui 先于 dependencies) */
+    if (n_gui > 1) push(r, "Ctron.ctcl", "E5045", "gui 块最多一个");
+    if (n_depblk > 1) push(r, "Ctron.ctcl", "E5045", "dependencies 块最多一个");
     free(s);
 }
 

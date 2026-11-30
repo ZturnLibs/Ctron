@@ -9,6 +9,6 @@ gui {
 }
 
 dependencies {
-    gui
+    gui = "std"
 }
 

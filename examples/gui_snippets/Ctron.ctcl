@@ -5,5 +5,5 @@ pkg {
 }
 
 dependencies {
-    gui
+    gui = "std"
 }

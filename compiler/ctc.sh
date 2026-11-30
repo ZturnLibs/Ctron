@@ -175,7 +175,7 @@ gui {
 }
 
 dependencies {
-    gui
+    gui = "std"           // gui 域:std = 随工具链分发的 vendored 域库;ctc build 据此自动链接
 }
 EOF
         cat > "$NEWDIR/app.ctml" <<'EOF'
@@ -567,17 +567,25 @@ case $mode in
             if [ "$prev_o" = "1" ]; then OUTBIN="$a2"; prev_o=0; fi
             case $a2 in -o) prev_o=1 ;; esac
         done
-        # J19-④:清单 dependencies.gui → 自动链接 GUI 域库(vendored raylib/freetype
+        # J19-④:清单 dependencies.gui = "std" → 自动链接 GUI 域库(vendored raylib/freetype
         # + ctron_gui 桥 + 平台框架参数)——30 行链接咒语从示例 run.sh 消失。
-        # 域解析只在驱动壳层(与 #[link] pkg-config 面同哲学)。
+        # 域解析只在驱动壳层(与 #[link] pkg-config 面同哲学)。清单形 = CTCL v1 的
+        # 「键 = 值」(gui / dependencies 两块 2026-11-30 登记入 tools/ctcl_manifest_schema.ctcl;
+        # 旧脚手架的裸 `gui` 行不合文法,E5040,build 的清单校验 fail-closed 即拒)。
+        # manifest_gui_dep 输出该键的值(来源名);无块 / 无键 = 非零退出。
         manifest_gui_dep() {
             MF="$1"
             [ -f "$MF" ] || return 1
             # 注:awk 的 END 无条件覆盖块内 exit 状态,须以 found 标志收口
-            awk 'BEGIN{f=0; found=0} /dependencies[[:space:]]*\{/{f=1} f{ if ($0 ~ /[[:space:]]\}[[:space:]]*$/ || $0 ~ /^\}/) f=0; if ($0 ~ /(^|[[:space:]])gui([[:space:]]*$|[[:space:]]+[^=])/) { found=1; exit 0 } } END{ exit !found }' "$MF"
+            awk 'BEGIN{f=0; found=0} /^[[:space:]]*dependencies[[:space:]]*\{/{f=1; next} f && /^[[:space:]]*\}/{f=0} f && match($0, /gui[[:space:]]*=[[:space:]]*"[^"]*"/) { s=substr($0, RSTART, RLENGTH); sub(/^[^"]*"/, "", s); sub(/"[^"]*$/, "", s); print s; found=1; exit 0 } END{ exit !found }' "$MF"
         }
         GUILDFLAGS=""
-        if manifest_gui_dep "$(dirname "$IN")/../Ctron.ctcl"; then
+        GUI_DEP_SRC=""
+        if GUI_DEP_SRC=$(manifest_gui_dep "$(dirname "$IN")/../Ctron.ctcl"); then
+            case "$GUI_DEP_SRC" in
+                std) ;;
+                *) echo "ctc.sh: 清单 dependencies.gui = \"$GUI_DEP_SRC\" 无对应域库(在册来源:std)" >&2; exit 2 ;;
+            esac
             export CTRON_STDPATH="${CTRON_STDPATH:-$ROOT/lib/std}"
             sh "$ROOT/vendor/gui/build.sh" > /dev/null
             case "$(uname)" in

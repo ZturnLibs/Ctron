@@ -39,6 +39,15 @@ reg "member" {
     required_keys = ["path"]                 // 缺 path = E5051
 }
 
+reg "gui" {
+    kind = "record"            // J18:GUI 入口声明(热重载监听目标 / dist 携带物);单一(E5045)
+}
+
+reg "dependencies" {
+    kind = "record"            // J19-④:域依赖声明 —— 键 = 域名,值 = 来源名;驱动壳层据此
+                               // 自动链接域库(域解析只在壳层,与 #[link] pkg-config 同哲学)
+}
+
 // ---------- 键声明(regkey "块.键";声明序 = 规范形态键序) ----------
 
 regkey "pkg.manifest_version" {
@@ -109,5 +118,16 @@ regkey "plugin.path" {
 
 regkey "plugin.codes" {
     type = "list"              // lint 形必填(W9xxx 第三方码先进表再使用,§10.6);derive 形禁止
+}
+
+regkey "gui.entry" {
+    type = "str"
+    required = true            // gui 块只为声明入口:缺键即空块无意义(E5047)
+}
+
+regkey "dependencies.gui" {
+    type = "str"               // 域来源名;v1 唯一在册来源 = "std"(随工具链分发的 vendored
+                               // 域库)。值域不在注册表收口:域解析与来源核对属消费方
+                               //(ctc build 的自动链接),注册表只保证「键 = 值」有类型
 }
 

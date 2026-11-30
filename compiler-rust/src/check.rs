@@ -183,6 +183,13 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
     let mut b_saw_version = false;
     let mut b_has_mver = false;
     let mut b_mver_ok = false; // 块级诊断:'}' 提交,未闭合丢弃(镜像 Python 块不可见语义)
+    // J18/J19:gui(记录块,entry 必填)与 dependencies(记录块,键 = 域名)—— 镜像
+    // tools/ctcl_manifest_schema.ctcl 的登记;计数供 EOF 处「块最多一个」(E5045)
+    let mut gui_active = false;
+    let mut g_has_entry = false;
+    let mut n_gui = 0;
+    let mut n_depblk = 0;
+    let mut arg_rejected = false; // 记录块带名字实参(E5041):入树但不校验、不计数
 
     for (ln0, raw) in src.lines().enumerate() {
         // 字符串感知剥注释:strings 外的 // 截断;# 视为 // 并记 E5042
@@ -299,6 +306,12 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
                     member_arg.clear();
                     member_active = false;
                 }
+                if gui_active {
+                    if !g_has_entry {
+                        diags.push("Ctron.ctcl: E5047 gui 缺必填键 entry".into());
+                    }
+                    gui_active = false;
+                }
                 block.clear();
                 cur = None;
                 continue;
@@ -360,8 +373,9 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
                 );
                 continue;
             }
-            if id != "pkg" && id != "comptime" && id != "dep" && id != "workspace" && id != "member" {
-                diags.push(format!("Ctron.ctcl: E5044 未知块 {id};合法块:comptime, dep, member, pkg, workspace"));
+            if id != "pkg" && id != "comptime" && id != "dep" && id != "workspace" && id != "member"
+                && id != "gui" && id != "dependencies" && id != "plugin" {
+                diags.push(format!("Ctron.ctcl: E5044 未知块 {id};合法块:comptime, dependencies, dep, gui, member, pkg, plugin, workspace"));
                 block = "skip".into();
                 continue;
             }
@@ -392,6 +406,11 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
                 diags.push("Ctron.ctcl: E5041 workspace 是记录块,不带名字实参".into());
                 block = "skip".into();
                 continue;
+            } else if (id == "gui" || id == "dependencies") && arg.is_some() {
+                // E5041:记录块不带名字实参。块仍入规范形态(镜像 Python:被拒块原样渲染),
+                // 其后键行静默,且不计入实例数(与 C / 自举线同口径)
+                diags.push(format!("Ctron.ctcl: E5041 {id} 是记录块,不带名字实参"));
+                arg_rejected = true;
             } else if id == "member" {
                 let Some(a) = arg.clone() else {
                     diags.push("Ctron.ctcl: E5041 member 是键控块:dep \"名\" { ... }".into());
@@ -415,6 +434,14 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
             if id == "pkg" {
                 b_saw_pkg = true;
             }
+            if id == "gui" && !arg_rejected {
+                gui_active = true;
+                g_has_entry = false;
+                n_gui += 1;
+            }
+            if id == "dependencies" && !arg_rejected {
+                n_depblk += 1;
+            }
             tree.push(MBlock {
                 name: id.clone(),
                 arg: arg.clone(),
@@ -424,7 +451,8 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
                 fields: Vec::new(),
             });
             cur = Some(tree.len() - 1);
-            block = id;
+            block = if arg_rejected { "skip".to_string() } else { id };
+            arg_rejected = false;
             continue;
         }
 
@@ -600,13 +628,20 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
                         diags.push("Ctron.ctcl: E5046 caps 的类型应为 list".into());
                     }
                 }
+                "tier" => {
+                    // T35 分层档位申报:值域不在此校(属主 = 检查器 E5040.tier,schema 无
+                    // pattern);类型检查保留,与 C / 自举线同口径
+                    if !val_err && val_str.is_none() {
+                        pend.push("Ctron.ctcl: E5046 tier 的类型应为 str".into());
+                    }
+                }
                 _ => {
-                    let hint = match close_match(&key, &["manifest_version", "name", "version", "caps"]) {
+                    let hint = match close_match(&key, &["manifest_version", "name", "version", "caps", "tier"]) {
                         Some(c) => format!(";你是不是想要 {c}?"),
                         None => String::new(),
                     };
                     pend.push(format!(
-                        "Ctron.ctcl: E5043 块 pkg 中未知键 {key}{hint};合法键:manifest_version, name, version, caps"
+                        "Ctron.ctcl: E5043 块 pkg 中未知键 {key}{hint};合法键:manifest_version, name, version, caps, tier"
                     ));
                 }
             }
@@ -649,6 +684,31 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
                         "Ctron.ctcl: E5043 块 member 中未知键 {key};合法键:path"
                     ));
                 }
+            } else if block == "gui" {
+                if key == "entry" {
+                    g_has_entry = true;
+                    if !val_err && val_str.is_none() {
+                        pend.push("Ctron.ctcl: E5046 entry 的类型应为 str".into());
+                    }
+                } else {
+                    let hint = match close_match(&key, &["entry"]) {
+                        Some(c) => format!(";你是不是想要 {c}?"),
+                        None => String::new(),
+                    };
+                    pend.push(format!(
+                        "Ctron.ctcl: E5043 块 gui 中未知键 {key}{hint};合法键:entry"
+                    ));
+                }
+            } else if block == "dependencies" {
+                if key == "gui" {
+                    if !val_err && val_str.is_none() {
+                        pend.push("Ctron.ctcl: E5046 gui 的类型应为 str".into());
+                    }
+                } else {
+                    pend.push(format!(
+                        "Ctron.ctcl: E5043 块 dependencies 中未知键 {key};合法键:gui"
+                    ));
+                }
             }
     }
 
@@ -673,6 +733,13 @@ pub fn parse_manifest_full(src: &str) -> (sem::Manifest, Vec<String>, Vec<MBlock
         if !saw_version {
             diags.push("Ctron.ctcl: E5047 pkg 缺必填键 version".into());
         }
+    }
+    // 记录块单一性(E5045「块最多一个」):序随 schema 声明(gui 先于 dependencies)
+    if n_gui > 1 {
+        diags.push("Ctron.ctcl: E5045 gui 块最多一个".into());
+    }
+    if n_depblk > 1 {
+        diags.push("Ctron.ctcl: E5045 dependencies 块最多一个".into());
     }
 
     let tail: Vec<String> = lead.drain(..).filter_map(|o| o).collect();
@@ -737,6 +804,11 @@ pub fn render_canonical(blocks: &[MBlock], tail: &[String]) -> String {
         "pkg" => 0,
         "comptime" => 1,
         "dep" => 2,
+        "plugin" => 3,
+        "workspace" => 4,
+        "member" => 5,
+        "gui" => 6,
+        "dependencies" => 7,
         _ => 9,
     };
     let key_order = |b: &str, k: &str| -> usize {
@@ -744,6 +816,9 @@ pub fn render_canonical(blocks: &[MBlock], tail: &[String]) -> String {
             "pkg" => &["manifest_version", "name", "version", "caps"],
             "comptime" => &["budget_ms"],
             "dep" => &["path", "git", "rev", "version"],
+            "plugin" => &["path", "codes"],
+            "gui" => &["entry"],
+            "dependencies" => &["gui"],
             _ => &[],
         };
         keys.iter().position(|x| *x == k).unwrap_or(99)

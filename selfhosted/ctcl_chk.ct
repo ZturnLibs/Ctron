@@ -541,6 +541,12 @@ fn validate_text(t: Str) -> List[Str] {
     var comptime_seen = false
     var budget_ok = false
     var budget: I32 = 0
+    // J18/J19:gui(记录块,entry 必填)与 dependencies(记录块,键 = 域名)—— 2026-11-30 随
+    // tools/ctcl_manifest_schema.ctcl 登记同步四线;计数供 EOF 处「块最多一个」(E5045)
+    var gui_active = false
+    var g_has_entry = false
+    var n_gui: I32 = 0
+    var n_depblk: I32 = 0
 
     var lines = c_split_nl(t)
     var ln: I32 = 0
@@ -644,6 +650,12 @@ fn validate_text(t: Str) -> List[Str] {
                     member_arg = ""
                     member_active = false
                 }
+                if gui_active {
+                    if !g_has_entry {
+                        ds.push("E5047 gui 缺必填键 entry")
+                    }
+                    gui_active = false
+                }
                 block = ""
                 continue
             }
@@ -740,8 +752,9 @@ fn validate_text(t: Str) -> List[Str] {
                 ds.push("E5040 块外只允许块头(NAME [\"名\"]) " + c_lb())
                 continue
             }
-            if !or2(seq2(id, "pkg"), or2(seq2(id, "comptime"), or2(seq2(id, "dep"), or2(seq2(id, "plugin"), or2(seq2(id, "workspace"), seq2(id, "member")))))) {
-                ds.push("E5044 未知块 " + id + ";合法块:comptime, dep, member, pkg, plugin, workspace")
+            var blk_known = or2(or2(seq2(id, "pkg"), seq2(id, "comptime")), or2(or2(seq2(id, "dep"), seq2(id, "plugin")), or2(seq2(id, "workspace"), seq2(id, "member")))) || or2(seq2(id, "gui"), seq2(id, "dependencies"))
+            if !blk_known {
+                ds.push("E5044 未知块 " + id + ";合法块:comptime, dependencies, dep, gui, member, pkg, plugin, workspace")
                 block = "skip"
                 continue
             }
@@ -784,6 +797,14 @@ fn validate_text(t: Str) -> List[Str] {
                 ds.push("E5041 workspace 是记录块,不带名字实参")
                 block = "skip"
                 continue
+            } else if seq2(id, "gui") && arg.len > 0 {
+                ds.push("E5041 gui 是记录块,不带名字实参")
+                block = "skip"
+                continue
+            } else if seq2(id, "dependencies") && arg.len > 0 {
+                ds.push("E5041 dependencies 是记录块,不带名字实参")
+                block = "skip"
+                continue
             } else if seq2(id, "member") {
                 if arg.len == 0 {
                     ds.push("E5041 member 是键控块:dep \"名\" " + c_lb() + " ... " + c_rb())
@@ -815,6 +836,14 @@ fn validate_text(t: Str) -> List[Str] {
             }
             if seq2(id, "pkg") {
                 b_saw_pkg = true
+            }
+            if seq2(id, "gui") {
+                gui_active = true
+                g_has_entry = false
+                n_gui += 1
+            }
+            if seq2(id, "dependencies") {
+                n_depblk += 1
             }
             block = id
             continue
@@ -1079,6 +1108,30 @@ fn validate_text(t: Str) -> List[Str] {
             } else {
                 ds.push("E5043 块 member 中未知键 " + key + ";合法键:path")
             }
+        } else if seq2(block, "gui") {
+            if seq2(key, "entry") {
+                g_has_entry = true
+                if vkind > 0 {
+                    ds.push("E5046 entry 的类型应为 str")
+                }
+            } else {
+                var hintg = ""
+                var gkeys = List[Str]()
+                gkeys.push("entry")
+                var dg = c_close(key, gkeys)
+                if dg.len > 0 {
+                    hintg = ";你是不是想要 " + dg + "?"
+                }
+                ds.push("E5043 块 gui 中未知键 " + key + hintg + ";合法键:entry")
+            }
+        } else if seq2(block, "dependencies") {
+            if seq2(key, "gui") {
+                if vkind > 0 {
+                    ds.push("E5046 gui 的类型应为 str")
+                }
+            } else {
+                ds.push("E5043 块 dependencies 中未知键 " + key + ";合法键:gui")
+            }
         }
     }
 
@@ -1099,6 +1152,13 @@ fn validate_text(t: Str) -> List[Str] {
         if !saw_version {
             ds.push("E5047 pkg 缺必填键 version")
         }
+    }
+    // 记录块单一性(E5045「块最多一个」):序随 schema 声明(gui 先于 dependencies)
+    if n_gui > 1 {
+        ds.push("E5045 gui 块最多一个")
+    }
+    if n_depblk > 1 {
+        ds.push("E5045 dependencies 块最多一个")
     }
     return ds
 }
