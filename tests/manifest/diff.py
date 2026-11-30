@@ -19,10 +19,33 @@ import ctcl_check as C  # noqa: E402
 
 SCOPED = {"E5042", "E5043", "E5044", "E5045", "E5047", "E5049", "E5050", "E5051"}
 CBIN = os.path.join(ROOT, "compiler-c", "build", "ctronc")
+# Rust 二进制实名 ctronr(2026-09-30 命名三分法硬切)。此前候选名仍是 ctron,该臂自改名
+# 起一直被「SKIP:Rust 二进制未构建」静默跳过(2026-11-30 登记 gui/dependencies 两块时
+# 才发现)——四线对拍实际只跑了三线。
 RBIN_CANDIDATES = [
-    os.path.join(ROOT, "compiler-rust", "target", "debug", "ctron"),
-    os.path.join(ROOT, "compiler-rust", "target", "release", "ctron"),
+    os.path.join(ROOT, "compiler-rust", "target", "release", "ctronr"),
+    os.path.join(ROOT, "compiler-rust", "target", "debug", "ctronr"),
 ]
+
+
+def find_rbin():
+    """两档取最新者:只重建 release 后 debug 件会陈旧,按存在序取会拿到旧行为。
+    都缺时按 tests/fmt/parity.sh 同例构建一次(release);仍缺 = None(调用方打印 SKIP)。"""
+    found = [p for p in RBIN_CANDIDATES if os.path.exists(p)]
+    if not found:
+        note = ""
+        try:
+            r = subprocess.run(["cargo", "build", "--release"],
+                               cwd=os.path.join(ROOT, "compiler-rust"),
+                               capture_output=True, text=True, timeout=900)
+            note = "" if r.returncode == 0 else "(cargo build --release rc=%d)" % r.returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            note = "(%s)" % type(e).__name__
+        found = [p for p in RBIN_CANDIDATES if os.path.exists(p)]
+        if not found and note:
+            print("SKIP:Rust 二进制未构建 %s" % note)
+            return None
+    return max(found, key=os.path.getmtime) if found else None
 
 
 def expected_codes(text):
@@ -89,7 +112,7 @@ def norm(fields):
 
 def main():
     cbin = CBIN if os.path.exists(CBIN) else None
-    rbin = next((p for p in RBIN_CANDIDATES if os.path.exists(p)), None)
+    rbin = find_rbin()
     if not cbin:
         print("SKIP:C 宿主未构建(make -C compiler-c)")
     if not rbin:
