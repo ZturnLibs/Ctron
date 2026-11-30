@@ -5174,3 +5174,12 @@ drv_parity **142/0**、第 8 步 smoke --full **257/0**(上一条全部修复在
   较新特性的存量滞后(模块级 let/var、stdweb.dom 函数等),在册。另:**纯净 HEAD 上
   `cargo test` 编不过** —— examples/trans_probe.rs 须配对端未提交的修正(API 改了
   两参,示例仍按一参调)才能构建。
+
+**门禁终态(2026-11-30,CI run 46337798101 @ b037e693,x86-64 / ubuntu-24.04 / gcc 13)**:`ci`
+工作流三个作业(winpre / gate / windows-smoke)**全部 success** —— 上一次 ci 全绿是
+10-01(1e941eb1),此后连续红了近两个月。门内实况:drv_parity **142/0**、smoke --full
+**257/0**、net 两项运行时冒烟 GREEN、w7 3/3、装机 smoke、插件 **11/0**、bare 门
+5 过 / 0 败 / 8 跳、wasm 门 **8 过 / 0 败 / 0 跳**、GUI 门因 runner 缺 X11/GL 头跳过、
+fmt 对拍 **775 绿 / 0 分歧**;bench 类软告警(lang/bench 比值 2.5)为在册项,不拦门。
+macOS 侧同版:smoke --full 257/0、drv_parity 142/0、fmt 对拍 775/0、GUI 阶梯 95/6
+(6 项存量)。本次 runner 偏慢(门禁步骤 62 分钟;上一次 37 分钟),非挂起。
